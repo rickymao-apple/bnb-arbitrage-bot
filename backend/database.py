@@ -8,7 +8,7 @@ from typing import Optional, List
 from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine, and_
+from sqlalchemy import create_engine, and_, inspect
 from sqlalchemy.orm import sessionmaker, Session
 
 
@@ -43,6 +43,14 @@ class Database:
 
         # 创建表
         Base.metadata.create_all(self.engine)
+        with self.engine.begin() as connection:
+            columns = {c["name"] for c in inspect(connection).get_columns("opportunities")}
+            for name, sql_type in (("testnet", "BOOLEAN"), ("funding_interval_hours", "INTEGER"),
+                                   ("next_funding_time", "DATETIME")):
+                if name not in columns:
+                    connection.exec_driver_sql(f"ALTER TABLE opportunities ADD COLUMN {name} {sql_type}")
+            connection.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_network_time ON opportunities(testnet, timestamp)")
 
         # 创建会话工厂
         self.SessionLocal = sessionmaker(
@@ -196,11 +204,12 @@ class Database:
                 session.add(DBOpportunity(**opp))
             session.commit()
 
-    def get_recent_opportunities(self, hours: int = 24, limit: int = 100) -> List[dict]:
+    def get_recent_opportunities(self, hours: int = 24, limit: int = 100, *, testnet=None) -> List[dict]:
         """获取最近的套利机会"""
         with self.get_session() as session:
             cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=hours)
             opportunities = session.query(DBOpportunity).filter(
+                DBOpportunity.testnet.is_(testnet),
                 DBOpportunity.timestamp >= cutoff
             ).order_by(DBOpportunity.timestamp.desc()).limit(limit).all()
 
@@ -214,7 +223,12 @@ class Database:
                 "premium": o.premium,
                 "spread": o.spread,
                 "confidence": o.confidence,
-                "timestamp": o.timestamp.isoformat()
+                "testnet": o.testnet,
+                "network": "unknown" if o.testnet is None else "testnet" if o.testnet else "mainnet",
+                "funding_interval_hours": o.funding_interval_hours,
+                "next_funding_time": o.next_funding_time.replace(tzinfo=timezone.utc).isoformat()
+                    if o.next_funding_time else None,
+                "timestamp": o.timestamp.replace(tzinfo=timezone.utc).isoformat()
             } for o in opportunities]
 
     # ============ 配置存储操作 ============

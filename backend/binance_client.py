@@ -50,6 +50,8 @@ class BinanceFuturesClient:
             params["signature"] = get_binance_signature(params, self.secret_key)
         try:
             response = self.session.get(self.base_url + endpoint, params=params, timeout=(5, 15))
+            if response.status_code == 451:
+                raise BinanceAPIError("币安当前地区不可用（HTTP 451）")
             if response.status_code != 200:
                 raise BinanceAPIError(f"币安请求失败 (HTTP {response.status_code})")
             return response.json()
@@ -82,6 +84,7 @@ class BinanceClient:
                                                   credentials.futures_secret_key, credentials.testnet)
         self.spot_url = TESTNET_SPOT_URL if credentials.testnet else SPOT_URL
         self.enabled_pairs = set(enabled_pairs or [])
+        self.skipped_rows = 0
         self._metadata = None
         self._metadata_time = 0.0
         self._scan_lock = threading.Lock()
@@ -90,53 +93,83 @@ class BinanceClient:
         try:
             # Separate session: never send the futures API key to the spot service.
             response = requests.get(self.spot_url + path, timeout=(5, 15))
+            if response.status_code == 451:
+                raise BinanceAPIError("币安当前地区不可用（HTTP 451）")
             if response.status_code != 200:
                 raise BinanceAPIError(f"现货行情请求失败 (HTTP {response.status_code})")
             return response.json()
         except (requests.RequestException, ValueError):
             raise BinanceAPIError("现货行情连接失败或响应无效") from None
 
+    def _rows(self, payload, *, metadata=False, allow_empty=False):
+        if metadata and isinstance(payload, dict):
+            payload = payload.get("symbols")
+        if not isinstance(payload, list) or (not payload and not allow_empty):
+            raise BinanceAPIError("上游行情响应格式错误或为空")
+        for row in payload:
+            if not isinstance(row, dict) or not isinstance(row.get("symbol"), str) or not row["symbol"]:
+                self.skipped_rows += 1
+                continue
+            yield row
+
     def _symbols(self):
         if self._metadata is not None and time.monotonic() - self._metadata_time < 300:
             return self._metadata
-        futures = self.futures_client._request("GET", "/fapi/v1/exchangeInfo")["symbols"]
-        spots = {s["symbol"]: s for s in self._spot("/api/v3/exchangeInfo")["symbols"]
-                 if s["status"] == "TRADING" and s.get("isSpotTradingAllowed", False)}
-        # Equal symbols alone are insufficient for multiplier contracts.
-        self._metadata = {s["symbol"] for s in futures
-                          if s["contractType"] == "PERPETUAL" and s["status"] == "TRADING"
-                          and s["quoteAsset"] == "USDT" and s["symbol"] in spots
-                          and s["baseAsset"] == spots[s["symbol"]]["baseAsset"]}
+        futures = self.futures_client._request("GET", "/fapi/v1/exchangeInfo")
+        spots = {s["symbol"]: s for s in self._rows(self._spot("/api/v3/exchangeInfo"), metadata=True)
+                 if s.get("status") == "TRADING" and s.get("isSpotTradingAllowed") is True}
+        matched = {s["symbol"] for s in self._rows(futures, metadata=True)
+                   if s.get("contractType") == "PERPETUAL" and s.get("status") == "TRADING"
+                   and s.get("quoteAsset") == "USDT" and s["symbol"] in spots
+                   and s.get("baseAsset") and s["baseAsset"] == spots[s["symbol"]].get("baseAsset")}
+        if not matched:
+            raise BinanceAPIError("未找到交易中的同标的现货和永续合约")
+        self._metadata = matched
         self._metadata_time = time.monotonic()
-        return self._metadata
+        return matched
 
     def scan_opportunities_sync(self, min_funding_rate=0.01, max_results=20):
         with self._scan_lock:
+            self.skipped_rows = 0
             symbols = self._symbols()
             marks = self.futures_client._request("GET", "/fapi/v1/premiumIndex")
-            intervals = {s["symbol"]: int(s["fundingIntervalHours"]) for s in
-                         self.futures_client._request("GET", "/fapi/v1/fundingInfo")}
-            spots = {s["symbol"]: float(s["price"]) for s in self._spot("/api/v3/ticker/price")}
+            funding = self.futures_client._request("GET", "/fapi/v1/fundingInfo")
+            intervals = {r["symbol"]: r.get("fundingIntervalHours")
+                         for r in self._rows(funding, allow_empty=True)}
+            spots = {s["symbol"]: s.get("price") for s in self._rows(self._spot("/api/v3/ticker/price"))}
             result = []
             now = datetime.now(timezone.utc)
-            for mark in marks:
+            valid = 0
+            for mark in self._rows(marks):
                 symbol = mark["symbol"]
                 if symbol not in symbols or (self.enabled_pairs and symbol not in self.enabled_pairs):
                     continue
-                spot = spots.get(symbol, 0)
-                future = float(mark["markPrice"])
-                rate = float(mark["lastFundingRate"]) * 100
-                hours = intervals.get(symbol, 8)
-                if not all(math.isfinite(n) for n in (spot, future, rate)) or min(spot, future, hours) <= 0:
+                try:
+                    spot = float(spots[symbol])
+                    future = float(mark["markPrice"])
+                    rate = float(mark["lastFundingRate"]) * 100
+                    hours = int(str(intervals.get(symbol, 8)))
+                    if min(spot, future, hours) <= 0 or hours > 24:
+                        raise ValueError
+                    premium = (future / spot - 1) * 100
+                    annual = rate * (24 / hours) * 365
+                    if not all(math.isfinite(n) for n in (spot, future, rate, premium, annual)):
+                        raise ValueError
+                    next_time = int(mark["nextFundingTime"])
+                    if next_time <= 0:
+                        raise ValueError
+                    settlement = datetime.fromtimestamp(next_time / 1000, timezone.utc)
+                except (KeyError, ValueError, TypeError, OverflowError, OSError):
+                    self.skipped_rows += 1
                     continue
-                if rate < min_funding_rate:
-                    continue
-                result.append(ArbitrageOpportunity(
-                    symbol=symbol, spot_price=spot, futures_price=future, funding_rate=rate,
-                    annualized_rate=rate * (24 / hours) * 365,
-                    premium=(future / spot - 1) * 100, spread=future - spot,
-                    timestamp=now, funding_interval_hours=hours,
-                    next_funding_time=datetime.fromtimestamp(int(mark["nextFundingTime"]) / 1000, timezone.utc)))
+                valid += 1
+                if rate >= min_funding_rate:
+                    result.append(ArbitrageOpportunity(
+                        symbol=symbol, spot_price=spot, futures_price=future, funding_rate=rate,
+                        annualized_rate=annual, premium=premium, spread=future - spot,
+                        timestamp=now, funding_interval_hours=hours, next_funding_time=settlement))
+            if not valid and self.skipped_rows:
+                raise BinanceAPIError("行情数据异常，没有可用报价")
             return sorted(result, key=lambda o: o.annualized_rate, reverse=True)[:max_results]
 
     async def scan_opportunities_async(self, min_funding_rate=0.01, max_results=20):

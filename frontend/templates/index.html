@@ -9,9 +9,6 @@
     <link href="https://cdn.bootcdn.net/ajax/libs/bootstrap/5.3.2/css/bootstrap.min.css" rel="stylesheet">
     <!-- Font Awesome -->
     <link href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-    <!-- ECharts -->
-    <script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
-
     <style>
         :root {
             --primary-color: #1a73e8;
@@ -258,20 +255,20 @@
             </div>
             <div class="col-md-2">
                 <div class="card stat-card p-3">
-                    <div class="stat-label">总收益</div>
-                    <div class="stat-value" id="statPnl">--</div>
+                    <div class="stat-label">本次机会</div>
+                    <div class="stat-value" id="statCount">--</div>
                 </div>
             </div>
             <div class="col-md-2">
                 <div class="card stat-card p-3">
-                    <div class="stat-label">资金费率收益</div>
-                    <div class="stat-value" id="statFunding">--</div>
+                    <div class="stat-label">最近成功扫描</div>
+                    <div class="stat-value" id="statScan">--</div>
                 </div>
             </div>
             <div class="col-md-2">
                 <div class="card stat-card p-3">
-                    <div class="stat-label">胜率</div>
-                    <div class="stat-value" id="statWinRate">--</div>
+                    <div class="stat-label">跳过异常行</div>
+                    <div class="stat-value" id="statSkipped">--</div>
                 </div>
             </div>
             <div class="col-md-2">
@@ -300,14 +297,14 @@
                         <span><i class="fas fa-chart-line me-2"></i>套利机会</span>
                         <div>
                             <div class="input-group input-group-sm" style="width: 200px;">
-                                <span class="input-group-text">最小资金费率</span>
-                                <input type="number" class="form-control" id="minRateFilter"
-                                       value="0.01" step="0.01" min="0">
+                                <span class="input-group-text">手动阈值</span>
+                                <input type="number" class="form-control" id="minRateFilter" placeholder="跟随后台" step="0.01" min="0">
                                 <span class="input-group-text">%</span>
                             </div>
                         </div>
                     </div>
-                    <div class="card-body">
+                    <div class="card-body table-responsive">
+                        <div id="scanInfo" role="status"></div>
                         <table class="table table-hover" id="opportunitiesTable">
                             <thead>
                                 <tr>
@@ -317,7 +314,7 @@
                                     <th>资金费率</th>
                                     <th>参考年化</th>
                                     <th>溢价</th>
-                                    <th>操作</th>
+                                    <th>间隔 · 下次结算</th>
                                 </tr>
                             </thead>
                             <tbody id="opportunitiesBody">
@@ -380,7 +377,7 @@
                                 <i class="fas fa-stop me-2"></i>停止监控
                             </button>
                         </div>
-                        <button class="btn btn-primary w-100" onclick="scanOpportunities()">
+                        <button class="btn btn-primary w-100" id="scanButton" onclick="scanOpportunities()">
                             <i class="fas fa-search me-2"></i>扫描套利机会
                         </button>
                     </div>
@@ -393,54 +390,12 @@
                     </div>
                     <div class="card-body">
                         <div class="mb-3">
-                            <label class="form-label">最小资金费率 (%)</label>
+                            <label class="form-label">后台最低费率 (%)</label>
                             <input type="number" class="form-control" id="strategyMinRate"
                                    value="0.01" step="0.01" min="0">
                         </div>
-                        <div class="mb-3">
-                            <label class="form-label">最大持仓金额 (USDT)</label>
-                            <input type="number" class="form-control" id="strategyMaxSize" disabled
-                                   value="1000" step="100" min="50">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">杠杆倍数</label>
-                            <select class="form-select" id="strategyLeverage" disabled>
-                                <option value="1">1x</option>
-                                <option value="2">2x</option>
-                                <option value="3" selected>3x</option>
-                                <option value="5">5x</option>
-                                <option value="10">10x</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">止损比例 (%)</label>
-                            <input type="number" class="form-control" id="strategyStopLoss" disabled
-                                   value="2" step="0.5" min="0">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">止盈比例 (%)</label>
-                            <input type="number" class="form-control" id="strategyTakeProfit" disabled
-                                   value="5" step="0.5" min="0">
-                        </div>
-                        <div class="form-check mb-3">
-                            <input class="form-check-input" type="checkbox" id="strategyAutoExecute" disabled>
-                            <label class="form-check-label" for="strategyAutoExecute">
-                                自动执行（本版禁用）
-                            </label>
-                        </div>
-                        <button class="btn btn-outline-light w-100" onclick="saveStrategy()">
-                            <i class="fas fa-save me-2"></i>保存配置
-                        </button>
-                    </div>
-                </div>
-
-                <!-- 收益图表 -->
-                <div class="card">
-                    <div class="card-header">
-                        <i class="fas fa-chart-area me-2"></i>收益统计（待成交与费用核对后启用）
-                    </div>
-                    <div class="card-body">
-                        <div id="chart"></div>
+                        <div id="rateSource" class="text-muted"></div>
+                        <button class="btn btn-outline-light w-100" id="saveStrategyButton" onclick="saveStrategy()">保存配置</button>
                     </div>
                 </div>
             </div>
@@ -488,21 +443,7 @@
                         </div>
                     </div>
 
-                    <div class="mb-4">
-                        <h6 class="text-muted mb-3">
-                            <i class="fas fa-coins me-2"></i>现货 API (可选)
-                        </h6>
-                        <div class="mb-3">
-                            <label class="form-label">API Key</label>
-                            <input type="text" class="form-control" id="spotApiKey"
-                                   placeholder="公开现货行情不需要密钥">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Secret Key</label>
-                            <input type="password" class="form-control" id="spotSecretKey"
-                                   placeholder="请输入现货 Secret Key">
-                        </div>
-                    </div>
+                    <p>保存将替换本次会话的凭证。两项都留空可切换到公开行情模式。</p>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">取消</button>
@@ -518,470 +459,242 @@
     <script src="https://cdn.bootcdn.net/ajax/libs/bootstrap/5.3.2/js/bootstrap.bundle.min.js"></script>
 
     <script>
-        let dashboardToken = '';
-        async function apiFetch(url, options = {}) {
-            const headers = new Headers(options.headers || {});
-            if (dashboardToken) headers.set('Authorization', 'Bearer ' + dashboardToken);
-            return window.fetch(url, {...options, headers});
+        const byId = id => document.getElementById(id);
+        let dashboardToken = '', session = null, revision = 0;
+        let effectiveRate = 0.01, activeNetwork = null;
+        let lastAccountUpdate = 0, polling = false;
+
+        async function request(url, data) {
+            const headers = new Headers({Authorization: 'Bearer ' + dashboardToken});
+            const options = {headers, cache: 'no-store'};
+            if (data !== undefined) {
+                headers.set('Content-Type', 'application/json');
+                options.method = 'POST';
+                options.body = JSON.stringify(data);
+            }
+            const response = await window.fetch(url, options);
+            const result = await response.json();
+            if (!result.success && response.status !== 202) {
+                throw new Error(result.error || result.message || '请求失败');
+            }
+            return result;
         }
-        function unlockDashboard() {
-            dashboardToken = document.getElementById('dashboardToken').value.trim();
-            document.getElementById('dashboardToken').value = '';
-            checkApiStatus(); loadStrategy(); loadStats(); loadPositions();
-        }
+
         function escapeHtml(value) {
             return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
         }
-        // 全局变量
-        let chart = null;
-        let refreshTimer = null;
-        let currentPositions = [];
 
-        // 初始化
-        document.addEventListener('DOMContentLoaded', function() {
-            initChart();
-
-        });
-
-        // 初始化图表
-        function initChart() {
-            if (!window.echarts) return;
-            chart = echarts.init(document.getElementById('chart'));
-            const option = {
-                tooltip: {
-                    trigger: 'axis',
-                    axisPointer: { type: 'cross' }
-                },
-                legend: {
-                    data: ['总收益', '资金费率收益'],
-                    textStyle: { color: '#888' }
-                },
-                grid: {
-                    left: '3%',
-                    right: '4%',
-                    bottom: '3%',
-                    containLabel: true
-                },
-                xAxis: {
-                    type: 'category',
-                    boundaryGap: false,
-                    data: [],
-                    axisLine: { lineStyle: { color: '#444' } },
-                    axisLabel: { color: '#888' }
-                },
-                yAxis: {
-                    type: 'value',
-                    axisLine: { lineStyle: { color: '#444' } },
-                    axisLabel: { color: '#888', formatter: '{value} USDT' },
-                    splitLine: { lineStyle: { color: '#333' } }
-                },
-                series: [
-                    {
-                        name: '总收益',
-                        type: 'line',
-                        smooth: true,
-                        data: [],
-                        itemStyle: { color: '#00d9ff' }
-                    },
-                    {
-                        name: '资金费率收益',
-                        type: 'line',
-                        smooth: true,
-                        data: [],
-                        itemStyle: { color: '#00ff88' }
-                    }
-                ]
-            };
-            chart.setOption(option);
+        function formatNumber(num) {
+            if (num == null || !Number.isFinite(Number(num))) return '--';
+            const n = Number(num);
+            if (Math.abs(n) < 1 && n !== 0) return Number(n.toPrecision(8)).toString();
+            return n.toLocaleString('en-US', {maximumFractionDigits: 8});
         }
 
-        // 检查 API 状态
-        async function checkApiStatus() {
-            try {
-                const response = await apiFetch('/api/status');
-                const result = await response.json();
-
-                if (result.success) {
-                    const data = result.data;
-                    const isConfigured = data.api_configured;
-
-                    document.getElementById('apiStatusBadge').className =
-                        'status-badge ' + (isConfigured ? 'status-running' : 'status-stopped');
-                    document.getElementById('apiStatusText').textContent =
-                        '面板已连接 · ' + (data.testnet ? '测试网' : '主网') + (isConfigured ? ' · 凭证已填' : ' · 公开行情') + (data.last_error ? ' · 扫描失败，请检查连接' : '');
-
-                    document.getElementById('startBtn').disabled = data.engine_running;
-                    document.getElementById('stopBtn').disabled = !data.engine_running;
-                } else {
-                    document.getElementById('apiStatusText').textContent = result.error || '连接失败';
-                }
-            } catch (e) {
-                console.error('检查API状态失败:', e);
-            }
+        function emptyRow(message) {
+            return '<tr><td colspan="7" class="text-center text-muted">' + escapeHtml(message) + '</td></tr>';
         }
 
-        // 扫描套利机会
-        async function scanOpportunities() {
-            const minRate = parseFloat(document.getElementById('minRateFilter').value) ?? 0.01;
-
-            try {
-                const response = await apiFetch(`/api/opportunities?min_rate=${minRate}&limit=30`);
-                const result = await response.json();
-
-                if (result.success) {
-                    renderOpportunities(result.data);
-                } else {
-                    alert('扫描失败: ' + (result.error || result.message));
-                }
-            } catch (e) {
-                console.error('扫描失败:', e);
-                alert('扫描失败，请检查API配置');
-            }
+        function clearQuotes() {
+            byId('opportunitiesBody').innerHTML = emptyRow('等待扫描');
+            byId('scanInfo').textContent = '';
+            for (const key of ['statCount','statScan','statSkipped']) byId(key).textContent = '--';
         }
 
-        // 渲染套利机会
-        function renderOpportunities(opportunities) {
-            const tbody = document.getElementById('opportunitiesBody');
+        function clearAccount(message) {
+            byId('positionsBody').innerHTML = emptyRow(message);
+            byId('statPositions').textContent = '--';
+            byId('statBalance').textContent = '--';
+            lastAccountUpdate = 0;
+        }
 
-            if (!opportunities || opportunities.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">未找到符合条件的套利机会</td></tr>';
-                return;
-            }
-
-            tbody.innerHTML = opportunities.map(opp => `
+        function renderOpportunities(rows) {
+            byId('opportunitiesBody').innerHTML = rows.length ? rows.map(o => `
                 <tr>
-                    <td><strong>${escapeHtml(opp.symbol)}</strong></td>
-                    <td>${formatNumber(opp.spot_price)}</td>
-                    <td>${formatNumber(opp.futures_price)}</td>
-                    <td><span class="badge badge-funding">${opp.funding_rate.toFixed(4)}%</span></td>
-                    <td class="positive"><strong>${opp.annualized_rate.toFixed(1)}%</strong></td>
-                    <td class="${opp.premium >= 0 ? 'positive' : 'negative'}">${opp.premium.toFixed(4)}%</td>
-                    <td>
-                        <span class="text-muted">仅监控</span>
-                    </td>
-                </tr>
-            `).join('');
+                    <td><strong>${escapeHtml(o.symbol)}</strong></td>
+                    <td>${formatNumber(o.spot_price)}</td>
+                    <td>${formatNumber(o.futures_price)}</td>
+                    <td>${formatNumber(o.funding_rate)}%</td>
+                    <td class="positive">${formatNumber(o.annualized_rate)}%</td>
+                    <td class="${o.premium >= 0 ? 'positive' : 'negative'}">${formatNumber(o.premium)}%</td>
+                    <td>${formatNumber(o.funding_interval_hours)}h · ${new Date(o.next_funding_time).toLocaleTimeString()}</td>
+                </tr>`).join('') : emptyRow('未找到符合条件的套利机会');
         }
 
-        // 加载持仓
-        async function loadPositions() {
-            try {
-                const response = await apiFetch('/api/positions');
-                const result = await response.json();
-
-                if (result.success) {
-                    currentPositions = result.data;
-                    renderPositions(result.data);
-                } else {
-                    document.getElementById('positionsBody').innerHTML = '<tr><td colspan="7">' + escapeHtml(result.error || '持仓查询失败') + '</td></tr>';
-                    document.getElementById('statPositions').textContent = '--';
-                }
-            } catch (e) {
-                console.error('加载持仓失败:', e);
-                document.getElementById('positionsBody').innerHTML = '<tr><td colspan="7">持仓查询失败，请重试</td></tr>';
-                document.getElementById('statPositions').textContent = '--';
-            }
-        }
-
-        // 渲染持仓
-        function renderPositions(positions) {
-            const tbody = document.getElementById('positionsBody');
-
-            if (!positions || positions.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">暂无持仓</td></tr>';
-                document.getElementById('statPositions').textContent = '0';
+        function renderSnapshot(snapshot) {
+            if (snapshot.session_id !== session || snapshot.testnet !== activeNetwork) return;
+            const note = byId('scanInfo');
+            if (!snapshot.last_scan) {
+                clearQuotes();
+                note.textContent = snapshot.last_error || '等待首次扫描';
                 return;
             }
-
-            document.getElementById('statPositions').textContent = positions.length;
-
-            tbody.innerHTML = positions.map(pos => {
-                const pnl = pos.unrealized_pnl;
-                const pnlClass = pnl >= 0 ? 'positive' : 'negative';
-                const sideClass = pos.side === 'LONG' ? 'positive' : 'negative';
-
-                return `
-                    <tr>
-                        <td><strong>${escapeHtml(pos.symbol)}</strong></td>
-                        <td><span class="badge bg-${sideClass === 'positive' ? 'success' : 'danger'}">${escapeHtml(pos.side)}</span></td>
-                        <td>${formatNumber(pos.quantity)}</td>
-                        <td>${formatNumber(pos.entry_futures_price)}</td>
-                        <td>${formatNumber(pos.current_futures_price)}</td>
-                        <td class="${pnlClass}"><strong>${pnl >= 0 ? '+' : ''}${formatNumber(pnl)}</strong></td>
-                        <td>
-                            <span class="text-muted">请到币安管理</span>
-                        </td>
-                    </tr>
-                `;
-            }).join('');
+            const when = new Date(snapshot.last_scan);
+            byId('statCount').textContent = snapshot.data.length;
+            byId('statScan').textContent = when.toLocaleTimeString();
+            byId('statSkipped').textContent = snapshot.skipped_rows;
+            note.textContent = (snapshot.last_error ? snapshot.last_error + ' · 以下为上次成功结果 · ' : '')
+                + when.toLocaleString() + ' · 本次阈值 ' + snapshot.min_rate + '%';
+            note.className = snapshot.last_error ? 'text-warning mb-2' : 'text-muted mb-2';
+            renderOpportunities(snapshot.data);
         }
 
-        // 平仓
-        async function closePosition(symbol) {
-            if (!confirm(`确定要平掉 ${symbol} 仓位?`)) return;
+        function renderPositions(rows) {
+            byId('statPositions').textContent = rows.length;
+            byId('positionsBody').innerHTML = rows.length ? rows.map(p => `
+                <tr><td>${escapeHtml(p.symbol)}</td><td>${escapeHtml(p.side)}</td>
+                <td>${formatNumber(p.quantity)}</td><td>${formatNumber(p.entry_futures_price)}</td>
+                <td>${formatNumber(p.current_futures_price)}</td>
+                <td class="${p.unrealized_pnl >= 0 ? 'positive' : 'negative'}">${formatNumber(p.unrealized_pnl)}</td>
+                <td>请到币安管理</td></tr>`).join('') : emptyRow('暂无持仓');
+        }
 
+        async function refreshAccount(id) {
+            lastAccountUpdate = Date.now();
+            const [balance, positions] = await Promise.allSettled([request('/api/account'), request('/api/positions')]);
+            if (session !== id) return;
+            byId('statBalance').textContent = balance.value?.session_id === id
+                ? formatNumber(balance.value.data.futures_balance) + ' USDT' : '--';
+            if (positions.value?.session_id === id) {
+                renderPositions(positions.value.data);
+            } else {
+                byId('positionsBody').innerHTML = emptyRow(positions.reason?.message || '持仓查询失败');
+                byId('statPositions').textContent = '--';
+            }
+        }
+
+        async function refresh(force = false) {
+            if (!dashboardToken || (polling && !force)) return;
+            polling = true;
+            const version = ++revision;
             try {
-                const response = await apiFetch(`/api/close/${symbol}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ reason: 'manual' })
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    alert('平仓成功');
-                    loadPositions();
-                    loadStats();
-                } else {
-                    alert('平仓失败: ' + (result.error || result.message));
+                const {data} = await request('/api/status');
+                if (version !== revision) return;
+                if (session !== data.session_id) {
+                    session = data.session_id;
+                    activeNetwork = data.testnet;
+                    clearQuotes();
+                    clearAccount(data.api_configured ? '查询中' : '未配置只读凭证');
+                    byId('useTestnet').checked = activeNetwork;
+                    byId('minRateFilter').value = '';
+                    const config = await request('/api/strategy');
+                    if (version !== revision) return;
+                    renderStrategy(config);
                 }
-            } catch (e) {
-                console.error('平仓失败:', e);
-                alert('平仓失败，请重试');
+                byId('apiStatusBadge').className = 'status-badge status-running';
+                byId('apiStatusText').textContent = '面板已连接 · ' + (data.testnet ? '测试网' : '主网')
+                    + (data.api_configured ? ' · 凭证已填' : ' · 公开行情');
+                byId('startBtn').disabled = data.engine_running;
+                byId('stopBtn').disabled = !data.engine_running;
+                byId('statEngine').textContent = data.engine_running ? '运行中' : '已停止';
+                if (data.api_configured && Date.now() - lastAccountUpdate >= 30000) refreshAccount(session);
+                const snapshot = await request('/api/opportunities/latest');
+                if (version === revision) renderSnapshot(snapshot);
+            } catch (error) {
+                if (version !== revision) return;
+                session = null;
+                clearAccount('连接中断');
+                clearQuotes();
+                byId('apiStatusText').textContent = error.message;
+                byId('apiStatusBadge').className = 'status-badge status-stopped';
+                byId('statEngine').textContent = '未知';
+                byId('startBtn').disabled = byId('stopBtn').disabled = true;
+            } finally {
+                if (version === revision) polling = false;
             }
         }
 
-        // 全部平仓
-        async function closeAllPositions() {
-            if (!confirm('确定要平掉所有仓位?')) return;
+        async function unlockDashboard() {
+            const token = byId('dashboardToken').value.trim();
+            if (!token) return alert('请输入面板访问口令');
+            dashboardToken = token;
+            byId('dashboardToken').value = '';
+            session = null;
+            clearAccount('连接中');
+            clearQuotes();
+            await refresh(true);
+        }
 
+        function readRate(id, fallback) {
+            const input = byId(id);
+            const rate = input.value.trim() === '' ? fallback : Number(input.value);
+            if (input.validity?.badInput || !Number.isFinite(rate) || rate < 0 || rate > 100) {
+                throw new Error('请输入 0 到 100 之间的费率');
+            }
+            return rate;
+        }
+
+        async function scanOpportunities() {
             try {
-                const response = await apiFetch('/api/close-all', { method: 'POST' });
-                const result = await response.json();
-
-                if (result.success) {
-                    alert(result.message);
-                    loadPositions();
-                    loadStats();
-                } else {
-                    alert('平仓失败: ' + (result.error || result.message));
-                }
-            } catch (e) {
-                console.error('平仓失败:', e);
-                alert('平仓失败，请重试');
+                const rate = readRate('minRateFilter', effectiveRate);
+                byId('scanButton').disabled = true;
+                await request('/api/opportunities?min_rate=' + rate + '&limit=30');
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                byId('scanButton').disabled = false;
+                await refresh(true);
             }
         }
 
-        // 加载统计数据
-        async function loadStats() {
+        async function engineAction(action) {
             try {
-                const [accountRes, statsRes] = await Promise.all([
-                    apiFetch('/api/account'),
-                    apiFetch('/api/trades/stats')
-                ]);
+                const result = await request('/api/engine/' + action, {});
+                if (!result.success) alert(result.message);
+            } catch (error) { alert(error.message); }
+            await refresh(true);
+        }
+        function startEngine() { return engineAction('start'); }
+        function stopEngine() { return engineAction('stop'); }
 
-                const account = await accountRes.json();
-                const stats = await statsRes.json();
-
-                if (account.success) {
-                    document.getElementById('statBalance').textContent =
-                        formatNumber(account.data.futures_balance) + ' USDT';
-                    document.getElementById('statPnl').textContent =
-                        formatNumber(account.data.total_pnl);
-                    document.getElementById('statPnl').className =
-                        'stat-value ' + (account.data.total_pnl >= 0 ? 'positive' : 'negative');
-                    document.getElementById('statFunding').textContent =
-                        formatNumber(account.data.total_funding);
-                    document.getElementById('statWinRate').textContent =
-                        account.data.win_rate == null ? '--' : (account.data.win_rate * 100).toFixed(1) + '%';
-
-                } else {
-                    document.getElementById('statBalance').textContent = '--';
-                }
-
-
-            } catch (e) {
-                console.error('加载统计失败:', e);
-            }
+        function renderStrategy({data, environment_fields = []}) {
+            effectiveRate = data.min_funding_rate;
+            byId('minRateFilter').placeholder = String(effectiveRate);
+            byId('strategyMinRate').value = effectiveRate;
+            const locked = environment_fields.includes('min_funding_rate');
+            byId('strategyMinRate').disabled = locked;
+            byId('saveStrategyButton').disabled = locked;
+            byId('rateSource').textContent = locked ? '由 MIN_FUNDING_RATE 设置' : '';
         }
 
-        // 更新图表
-        function updateChart(pnl, funding) {
-            if (!chart) return;
-
-            const now = new Date().toLocaleTimeString();
-            const option = chart.getOption();
-
-            option.xAxis.data.push(now);
-            option.series[0].data.push(pnl);
-            option.series[1].data.push(funding);
-
-            // 限制数据点数量
-            if (option.xAxis.data.length > 20) {
-                option.xAxis.data.shift();
-                option.series[0].data.shift();
-                option.series[1].data.shift();
-            }
-
-            chart.setOption(option);
-        }
-
-        // 启动引擎
-        async function startEngine() {
-            try {
-                const response = await apiFetch('/api/engine/start', { method: 'POST' });
-                const result = await response.json();
-
-                if (result.success) {
-                    document.getElementById('startBtn').disabled = true;
-                    document.getElementById('stopBtn').disabled = false;
-                    document.getElementById('statEngine').innerHTML =
-                        '<span class="status-badge status-running"></span> <span>运行中</span>';
-                    alert('套利引擎已启动');
-                } else {
-                    alert('启动失败: ' + (result.error || result.message));
-                }
-            } catch (e) {
-                console.error('启动失败:', e);
-                alert('启动失败，请重试');
-            }
-        }
-
-        // 停止引擎
-        async function stopEngine() {
-            try {
-                const response = await apiFetch('/api/engine/stop', { method: 'POST' });
-                const result = await response.json();
-
-                if (result.success) {
-                    document.getElementById('startBtn').disabled = false;
-                    document.getElementById('stopBtn').disabled = true;
-                    document.getElementById('statEngine').innerHTML =
-                        '<span class="status-badge status-stopped"></span> <span>已停止</span>';
-                    alert('套利引擎已停止');
-                } else {
-                    alert('停止失败: ' + (result.error || result.message));
-                }
-            } catch (e) {
-                console.error('停止失败:', e);
-                alert('停止失败，请重试');
-            }
-        }
-
-        // 加载策略配置
-        async function loadStrategy() {
-            try {
-                const response = await apiFetch('/api/strategy');
-                const result = await response.json();
-
-                if (result.success) {
-                    const data = result.data;
-                    document.getElementById('strategyMinRate').value = data.min_funding_rate ?? 0.01;
-                    document.getElementById('strategyMaxSize').value = data.max_position_size ?? 1000;
-                    document.getElementById('strategyLeverage').value = data.leverage || 3;
-                    document.getElementById('strategyStopLoss').value = data.stop_loss_pct || 2;
-                    document.getElementById('strategyTakeProfit').value = data.take_profit_pct || 5;
-                    document.getElementById('strategyAutoExecute').checked = data.auto_execute || false;
-                }
-            } catch (e) {
-                console.error('加载策略失败:', e);
-            }
-        }
-
-        // 保存策略配置
         async function saveStrategy() {
-            const strategy = {
-                min_funding_rate: parseFloat(document.getElementById('strategyMinRate').value),
-                max_position_size: parseFloat(document.getElementById('strategyMaxSize').value),
-                leverage: parseInt(document.getElementById('strategyLeverage').value),
-                stop_loss_pct: parseFloat(document.getElementById('strategyStopLoss').value),
-                take_profit_pct: parseFloat(document.getElementById('strategyTakeProfit').value),
-                auto_execute: document.getElementById('strategyAutoExecute').checked
-            };
-
             try {
-                const response = await apiFetch('/api/strategy', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(strategy)
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    alert(result.message);
-                } else {
-                    alert('保存失败: ' + (result.error || result.message));
-                }
-            } catch (e) {
-                console.error('保存失败:', e);
-                alert('保存失败，请重试');
-            }
+                const min_funding_rate = readRate('strategyMinRate', NaN);
+                const result = await request('/api/strategy', {min_funding_rate});
+                renderStrategy(await request('/api/strategy'));
+                byId('minRateFilter').value = '';
+                alert(result.message);
+            } catch (error) { alert(error.message); }
         }
 
-        // 显示设置模态框
         function showSettingsModal() {
-            const modal = new bootstrap.Modal(document.getElementById('settingsModal'));
-            modal.show();
+            if (!session) return alert('请先连接面板');
+            byId('useTestnet').checked = activeNetwork;
+            bootstrap.Modal.getOrCreateInstance(byId('settingsModal')).show();
         }
 
-        // 保存 API 凭证
         async function saveCredentials() {
             const credentials = {
-                futures_api_key: document.getElementById('futuresApiKey').value,
-                futures_secret_key: document.getElementById('futuresSecretKey').value,
-                spot_api_key: document.getElementById('spotApiKey').value,
-                spot_secret_key: document.getElementById('spotSecretKey').value,
-                testnet: document.getElementById('useTestnet').checked
+                futures_api_key: byId('futuresApiKey').value.trim(),
+                futures_secret_key: byId('futuresSecretKey').value.trim(),
+                testnet: byId('useTestnet').checked
             };
-
-            if (Boolean(credentials.futures_api_key) !== Boolean(credentials.futures_secret_key)) {
-                alert('请填写合约 API 凭证');
-                return;
-            }
-
+            if (Boolean(credentials.futures_api_key) !== Boolean(credentials.futures_secret_key))
+                return alert('请同时填写合约 API Key 和 Secret');
             try {
-                const response = await apiFetch('/api/credentials', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(credentials)
-                });
-
-                const result = await response.json();
-
-                if (result.success) {
-                    alert(result.message);
-                    for (const id of ['futuresApiKey', 'futuresSecretKey', 'spotApiKey', 'spotSecretKey']) document.getElementById(id).value = '';
-                    bootstrap.Modal.getInstance(document.getElementById('settingsModal')).hide();
-                    checkApiStatus();
-                    loadStats();
-                } else {
-                    alert('保存失败: ' + (result.error || result.message));
-                }
-            } catch (e) {
-                console.error('保存失败:', e);
-                alert('保存失败，请重试');
-            }
+                await request('/api/credentials', credentials);
+                session = null;
+                clearQuotes();
+                clearAccount('重新连接中');
+                byId('futuresApiKey').value = byId('futuresSecretKey').value = '';
+                bootstrap.Modal.getInstance(byId('settingsModal')).hide();
+                await refresh(true);
+            } catch (error) { alert(error.message); }
         }
 
-        // 格式化数字
-        function formatNumber(num) {
-            if (num === null || num === undefined) return '--';
-            const n = parseFloat(num);
-            if (isNaN(n)) return '--';
-            if (Math.abs(n) >= 1000) {
-                return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            }
-            return n.toFixed(4);
-        }
-
-        // 定期刷新
-        setInterval(() => {
-            if (dashboardToken && document.visibilityState === 'visible') {
-                checkApiStatus();
-                loadPositions();
-                loadStats();
-            }
-        }, 30000);
-
-        // 页面可见性变化
+        setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5000);
         document.addEventListener('visibilitychange', () => {
-            if (dashboardToken && document.visibilityState === 'visible') {
-                checkApiStatus();
-                loadPositions();
-                loadStats();
-            }
+            if (document.visibilityState === 'visible') refresh(true);
         });
     </script>
 </body>

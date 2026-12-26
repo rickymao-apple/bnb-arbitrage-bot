@@ -4,7 +4,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional, Dict
-from backend.binance_client import BinanceClient, TRADING_DISABLED
+from backend.binance_client import BinanceClient, BinanceAPIError, TRADING_DISABLED
 from backend.models import StrategyConfig
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,8 @@ class ArbitrageEngine:
         self._last_cleanup = None
         self.last_error = None
         self.latest_opportunities = []
+        self.latest_rate = None
+        self.skipped_rows = 0
 
     @property
     def is_running(self):
@@ -81,23 +83,43 @@ class ArbitrageEngine:
         with self._scan_lock:
             with self._lock:
                 rate = self.strategy.min_funding_rate if min_funding_rate is None else min_funding_rate
-            opportunities = self.client.scan_opportunities_sync(rate, max_results)
-            self.db.save_opportunities_batch([
-                o.model_dump(exclude={"funding_interval_hours", "next_funding_time"}) for o in opportunities])
-            self._last_scan_time = datetime.now(timezone.utc)
-            self.latest_opportunities = opportunities
-            self.last_error = None
-            if self._last_cleanup is None or (self._last_scan_time - self._last_cleanup).total_seconds() > 3600:
-                self.db.cleanup_old_opportunities(days=7)
-                self._last_cleanup = self._last_scan_time
+            try:
+                opportunities = self.client.scan_opportunities_sync(rate, max_results)
+                self.db.save_opportunities_batch([
+                    o.model_dump() | {"testnet": self.credentials.testnet} for o in opportunities])
+                now = datetime.now(timezone.utc)
+                if self._last_cleanup is None or (now - self._last_cleanup).total_seconds() > 3600:
+                    self.db.cleanup_old_opportunities(days=7)
+                    self._last_cleanup = now
+            except Exception as exc:
+                with self._lock:
+                    self.last_error = str(exc) if isinstance(exc, BinanceAPIError) else "行情扫描失败，请稍后重试"
+                raise
+            with self._lock:
+                self._last_scan_time = now
+                self.latest_opportunities = opportunities
+                self.latest_rate = rate
+                self.skipped_rows = self.client.skipped_rows
+                self.last_error = None
             return opportunities
+
+    def snapshot(self):
+        with self._lock:
+            return {
+                "data": [o.model_dump(mode="json") for o in self.latest_opportunities],
+                "testnet": self.credentials.testnet,
+                "last_scan": self._last_scan_time.isoformat() if self._last_scan_time else None,
+                "last_error": self.last_error,
+                "min_rate": self.latest_rate,
+                "skipped_rows": self.skipped_rows,
+            }
 
     def _monitor_loop(self):
         while not self._stop.is_set():
             try:
                 self.scan(max_results=100)
             except Exception:
-                self.last_error = "行情扫描失败，请检查连接后重试"
+                self.last_error = self.last_error or "行情扫描失败，请检查连接后重试"
                 logger.warning(self.last_error)
             self._stop.wait(self.refresh_interval)
 

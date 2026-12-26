@@ -119,6 +119,11 @@ class DBOpportunity(Base):
     """数据库套利机会记录表"""
     __tablename__ = "opportunities"
 
+    # NULL represents pre-migration rows whose network cannot be inferred.
+    testnet = Column(Boolean, nullable=True)
+    funding_interval_hours = Column(Integer, nullable=True)
+    next_funding_time = Column(DateTime, nullable=True)
+
     id = Column(Integer, primary_key=True, autoincrement=True)
     symbol = Column(String(20), nullable=False, index=True)
     spot_price = Column(Float, nullable=False)
